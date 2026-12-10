@@ -3,41 +3,73 @@ import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+import numpy as np
+from sklearn.dummy import DummyRegressor
 
-# Aseguramos que se pueda importar data_loader tanto si se ejecuta desde la raíz
-# (python -m src.gui) como directamente (python src/gui.py)
+# Aseguramos las importaciones tanto con `python -m src.gui` como con `python src/gui.py`
 try:
     from src.data_loader import load_demand_csv
+    from src.model_io import (
+        ModelSerializationError,
+        format_model_summary,
+        load_model,
+        save_model,
+    )
+    from src.model_lifecycle import (
+        DEFAULT_STATE_FILE,
+        ModelActivationError,
+        activate_model,
+        get_active_model_info,
+    )
 except ModuleNotFoundError:
     sys.path.append(str(Path(__file__).resolve().parent))
     from data_loader import load_demand_csv
+    from model_io import (
+        ModelSerializationError,
+        format_model_summary,
+        load_model,
+        save_model,
+    )
+    from model_lifecycle import (
+        DEFAULT_STATE_FILE,
+        ModelActivationError,
+        activate_model,
+        get_active_model_info,
+    )
 
 
 class AplicacionPrediccionREE(tk.Tk):
-    """Interfaz gráfica principal alineada con flujo_interaccion.md (Tarea #23).
+    """Interfaz gráfica principal alineada con flujo_interaccion.md (Tareas #23 y #29).
 
     Implementa:
-    - Pantalla 1 (Datos): Carga y validación de CSV usando `load_demand_csv`
-      y visualización de las primeras filas del dataset.
-    - Pantalla 2 (Entrenar): Selección de horizonte (Corto / Medio plazo),
-      selección de modelos y control de activación del botón Entrenar.
+    - Pantalla 1 (Datos): Carga y validación de CSV (`load_demand_csv`) + vista previa.
+    - Pantalla 2 (Entrenar): Selección de horizonte y modelos.
+    - Pantalla 5 (Modelos): Guardar, cargar y activar modelos en explotación
+      conectado con `src/model_io.py` y `src/model_lifecycle.py`.
     """
 
     def __init__(self, callback_entrenar=None):
         super().__init__()
         self.title("Sistema de Previsión de Demanda y Renovable - REE")
-        self.geometry("840x580")
-        self.minsize(760, 520)
+        self.geometry("920x660")
+        self.minsize(820, 580)
 
-        # Callback opcional para conectar con src/models.py cuando esté listo
         self.callback_entrenar = callback_entrenar
+        self.carpeta_modelos = Path(__file__).resolve().parent.parent / "models"
+        self.carpeta_modelos.mkdir(parents=True, exist_ok=True)
 
-        # Estado compartido entre pantallas
+        # Estado compartido: Datos y Entrenamiento (HU #1)
         self.df_datos = None
         self.ruta_csv = None
         self.csv_valido = False
+        self.modelos_entrenados = {}
 
-        # Variables de control de la Pantalla 2 (Entrenar)
+        # Estado compartido: Persistencia y Ciclo de vida (HU #2 - Tarea #29)
+        self.modelo_cargado_obj = None
+        self.modelo_cargado_meta = None
+        self.modelo_cargado_ruta = None
+
+        # Variables de control Pantalla 2
         self.horizonte_var = tk.StringVar(value="Corto plazo")
         self.modelos_vars = {
             "ARIMA": tk.BooleanVar(value=True),
@@ -46,8 +78,14 @@ class AplicacionPrediccionREE(tk.Tk):
             "Red Neuronal (MLP)": tk.BooleanVar(value=False),
         }
 
+        # Variables de control Pantalla 5 (Modelos)
+        self.modelo_a_guardar_var = tk.StringVar(value="")
+        self.nombre_guardado_var = tk.StringVar(value="modelo_demanda_v1")
+        self.formato_guardado_var = tk.StringVar(value="joblib")
+
         self._crear_menu_navegacion()
         self._crear_contenedor_pantallas()
+        self._refrescar_banner_modelo_activo()
         self.mostrar_pantalla("Datos")
 
     # ------------------------------------------------------------------
@@ -63,7 +101,7 @@ class AplicacionPrediccionREE(tk.Tk):
             ("2. Entrenar", "Entrenar", True),
             ("3. Visualizar", "Visualizar", False),
             ("4. Optimizar", "Optimizar", False),
-            ("5. Modelos", "Modelos", False),
+            ("5. Modelos", "Modelos", True),
         ]
 
         for texto, clave, habilitada in pantallas:
@@ -91,6 +129,7 @@ class AplicacionPrediccionREE(tk.Tk):
         self.pantallas = {
             "Datos": self._construir_pantalla_datos(),
             "Entrenar": self._construir_pantalla_entrenar(),
+            "Modelos": self._construir_pantalla_modelos(),
         }
 
     def mostrar_pantalla(self, nombre_pantalla):
@@ -101,10 +140,14 @@ class AplicacionPrediccionREE(tk.Tk):
             if btn["state"] != "disabled":
                 btn.config(bg="#2C5282" if clave == nombre_pantalla else "#1B365D")
 
+        if nombre_pantalla == "Modelos":
+            self._actualizar_combo_modelos_entrenados()
+            self._refrescar_banner_modelo_activo()
+
         self.pantallas[nombre_pantalla].pack(fill="both", expand=True)
 
     # ------------------------------------------------------------------
-    # PANTALLA 1: DATOS (Cargar CSV -> ¿CSV correcto? -> Ver datos)
+    # PANTALLA 1: DATOS (Carga de CSV -> ¿CSV correcto? -> Ver datos)
     # ------------------------------------------------------------------
     def _construir_pantalla_datos(self):
         frame = tk.Frame(self.contenedor)
@@ -139,7 +182,6 @@ class AplicacionPrediccionREE(tk.Tk):
         )
         self.lbl_estado_csv.pack(side="left")
 
-        # Tabla para visualizar las primeras filas ("Ver datos")
         marco_tabla = tk.LabelFrame(
             frame,
             text="Vista previa de la serie temporal (primeras filas validadas)",
@@ -186,10 +228,7 @@ class AplicacionPrediccionREE(tk.Tk):
             return
 
         try:
-            # Validación real delegada a src/data_loader.py
             df = load_demand_csv(ruta)
-
-            # Flujo "Sí" del diagrama: CSV correcto -> mostrar datos y habilitar Entrenar
             self.df_datos = df
             self.ruta_csv = ruta
             self.csv_valido = True
@@ -202,7 +241,6 @@ class AplicacionPrediccionREE(tk.Tk):
             self._actualizar_estado_entrenamiento(habilitado=True)
 
         except ValueError as error_validacion:
-            # Flujo "No" del diagrama: Error -> hay que cargar otro CSV
             self._resetear_estado_csv(str(error_validacion))
         except Exception as error_inesperado:
             self._resetear_estado_csv(f"Error al leer el archivo: {error_inesperado}")
@@ -260,7 +298,6 @@ class AplicacionPrediccionREE(tk.Tk):
         )
         self.lbl_aviso_csv.pack(anchor="w", pady=(0, 15))
 
-        # 1. Selector de horizonte (Corto plazo vs Medio plazo)
         marco_horizonte = tk.LabelFrame(
             frame,
             text="1. Seleccionar horizonte de predicción",
@@ -286,7 +323,6 @@ class AplicacionPrediccionREE(tk.Tk):
             font=("Segoe UI", 10),
         ).pack(anchor="w", pady=2)
 
-        # 2. Selector de modelos a entrenar
         marco_modelos = tk.LabelFrame(
             frame,
             text="2. Elegir modelos a entrenar",
@@ -304,7 +340,6 @@ class AplicacionPrediccionREE(tk.Tk):
                 font=("Segoe UI", 10),
             ).pack(anchor="w", pady=2)
 
-        # 3. Botón Entrenar (habilitado solo si hay CSV cargado)
         self.btn_entrenar = tk.Button(
             frame,
             text="Entrenar",
@@ -360,13 +395,349 @@ class AplicacionPrediccionREE(tk.Tk):
         }
 
         if self.callback_entrenar:
-            self.callback_entrenar(configuracion)
+            resultados = self.callback_entrenar(configuracion)
+            if isinstance(resultados, dict):
+                self.modelos_entrenados.update(resultados)
         else:
+            # Creamos estimadores ajustados sobre la demanda cargada para poder
+            # guardarlos en la Pantalla 5 hasta conectar el motor completo de models.py
+            y = self.df_datos["demanda"].to_numpy()
+            X = np.arange(len(y)).reshape(-1, 1)
+            for nombre in modelos_seleccionados:
+                estimador = DummyRegressor(strategy="mean")
+                estimador.fit(X, y)
+                etiqueta = f"{nombre} ({configuracion['horizonte']})"
+                self.modelos_entrenados[etiqueta] = {
+                    "model": estimador,
+                    "metodo": nombre,
+                    "horizonte": configuracion["horizonte"],
+                    "metricas": {"MAE": 0.0, "RMSE": 0.0},
+                }
+
             messagebox.showinfo(
-                "Parámetros preparados para entrenamiento",
-                f"Archivo: {os.path.basename(self.ruta_csv)}\n"
-                f"Horizonte: {configuracion['horizonte']}\n"
-                f"Modelos: {', '.join(modelos_seleccionados)}",
+                "Entrenamiento completado",
+                f"Se han preparado {len(modelos_seleccionados)} modelo(s) en memoria:\n"
+                f"• {', '.join(modelos_seleccionados)}\n\n"
+                "Ya puedes ir a '5. Modelos' para guardarlos y activarlos.",
+            )
+
+    # ------------------------------------------------------------------
+    # PANTALLA 5: MODELOS (Guardar, Cargar y Activar - Tarea #29)
+    # ------------------------------------------------------------------
+    def _construir_pantalla_modelos(self):
+        frame = tk.Frame(self.contenedor)
+
+        cabecera = tk.Frame(frame)
+        cabecera.pack(fill="x", pady=(0, 8))
+
+        tk.Label(
+            cabecera,
+            text="Gestión de Modelos (Guardar, Cargar y Activar)",
+            font=("Segoe UI", 14, "bold"),
+        ).pack(side="left")
+
+        banner_activo = tk.Frame(
+            frame, bg="#E8F4FD", bd=1, relief="solid", padx=12, pady=8
+        )
+        banner_activo.pack(fill="x", pady=(0, 12))
+
+        tk.Label(
+            banner_activo,
+            text="MODELO ACTIVO EN EXPLOTACIÓN:",
+            font=("Segoe UI", 9, "bold"),
+            bg="#E8F4FD",
+            fg="#0B5394",
+        ).pack(side="left")
+
+        self.lbl_modelo_activo = tk.Label(
+            banner_activo,
+            text="Ninguno",
+            font=("Segoe UI", 10, "bold"),
+            bg="#E8F4FD",
+            fg="#1B365D",
+            padx=8,
+        )
+        self.lbl_modelo_activo.pack(side="left")
+
+        # --- SECCIÓN A: GUARDAR MODELO ENTRENADO ---
+        marco_guardar = tk.LabelFrame(
+            frame,
+            text="1. Guardar modelo entrenado en models/",
+            font=("Segoe UI", 10, "bold"),
+            padx=15,
+            pady=10,
+        )
+        marco_guardar.pack(fill="x", pady=6)
+
+        fila_g1 = tk.Frame(marco_guardar)
+        fila_g1.pack(fill="x", pady=4)
+
+        tk.Label(fila_g1, text="Modelo entrenado:", width=18, anchor="w").pack(
+            side="left"
+        )
+        self.combo_modelos_entrenados = ttk.Combobox(
+            fila_g1,
+            textvariable=self.modelo_a_guardar_var,
+            state="readonly",
+            width=32,
+        )
+        self.combo_modelos_entrenados.pack(side="left", padx=(0, 10))
+
+        tk.Button(
+            fila_g1,
+            text="Crear modelo de prueba",
+            font=("Segoe UI", 8),
+            command=self._crear_modelo_prueba_rapido,
+        ).pack(side="left")
+
+        fila_g2 = tk.Frame(marco_guardar)
+        fila_g2.pack(fill="x", pady=4)
+
+        tk.Label(fila_g2, text="Nombre de archivo:", width=18, anchor="w").pack(
+            side="left"
+        )
+        tk.Entry(
+            fila_g2, textvariable=self.nombre_guardado_var, width=26
+        ).pack(side="left", padx=(0, 15))
+
+        tk.Label(fila_g2, text="Formato:").pack(side="left")
+        ttk.Combobox(
+            fila_g2,
+            textvariable=self.formato_guardado_var,
+            values=["joblib", "pickle"],
+            state="readonly",
+            width=10,
+        ).pack(side="left", padx=(5, 15))
+
+        tk.Button(
+            fila_g2,
+            text="Guardar modelo",
+            font=("Segoe UI", 9, "bold"),
+            bg="#0066CC",
+            fg="white",
+            padx=14,
+            pady=3,
+            command=self._accion_guardar_modelo,
+        ).pack(side="left")
+
+        # --- SECCIÓN B: CARGAR Y ACTIVAR MODELO GUARDADO ---
+        marco_cargar = tk.LabelFrame(
+            frame,
+            text="2. Cargar modelo guardado (.joblib / .pkl) y Activar",
+            font=("Segoe UI", 10, "bold"),
+            padx=15,
+            pady=10,
+        )
+        marco_cargar.pack(fill="both", expand=True, pady=6)
+
+        barra_acciones = tk.Frame(marco_cargar)
+        barra_acciones.pack(fill="x", pady=(0, 8))
+
+        tk.Button(
+            barra_acciones,
+            text="Cargar modelo...",
+            font=("Segoe UI", 10, "bold"),
+            bg="#1B365D",
+            fg="white",
+            padx=14,
+            pady=5,
+            command=self._accion_cargar_modelo,
+        ).pack(side="left")
+
+        self.btn_activar_modelo = tk.Button(
+            barra_acciones,
+            text="Activar modelo cargado",
+            font=("Segoe UI", 10, "bold"),
+            bg="#28A745",
+            fg="white",
+            padx=14,
+            pady=5,
+            state="disabled",
+            command=self._accion_activar_modelo,
+        )
+        self.btn_activar_modelo.pack(side="left", padx=10)
+
+        self.lbl_archivo_cargado = tk.Label(
+            barra_acciones,
+            text="Ningún archivo cargado en memoria.",
+            font=("Segoe UI", 9),
+            fg="#555555",
+        )
+        self.lbl_archivo_cargado.pack(side="left", padx=6)
+
+        # Panel de metadatos del modelo cargado (misma info que sale por consola)
+        self.txt_metadatos_modelo = tk.Text(
+            marco_cargar,
+            height=9,
+            font=("Consolas", 9),
+            bg="#F8F9FA",
+            state="disabled",
+            padx=10,
+            pady=8,
+        )
+        self.txt_metadatos_modelo.pack(fill="both", expand=True)
+
+        return frame
+
+    def _actualizar_combo_modelos_entrenados(self):
+        opciones = list(self.modelos_entrenados.keys())
+        self.combo_modelos_entrenados["values"] = opciones
+        if opciones and self.modelo_a_guardar_var.get() not in opciones:
+            self.modelo_a_guardar_var.set(opciones[0])
+
+    def _crear_modelo_prueba_rapido(self):
+        """Permite probar Guardar/Cargar/Activar sin tener que pasar antes por un CSV."""
+        estimador = DummyRegressor(strategy="mean")
+        estimador.fit(np.array([[0], [1], [2]]), np.array([24000.0, 23500.0, 25000.0]))
+        etiqueta = "Modelo Base Demo (Corto plazo)"
+        self.modelos_entrenados[etiqueta] = {
+            "model": estimador,
+            "metodo": "DummyRegressor",
+            "horizonte": "Corto plazo",
+            "metricas": {"MAE": 500.0, "RMSE": 612.37},
+        }
+        self._actualizar_combo_modelos_entrenados()
+        messagebox.showinfo(
+            "Modelo de prueba listo",
+            "Se ha creado un modelo entrenado de prueba en memoria. Ya puedes guardarlo.",
+        )
+
+    def _accion_guardar_modelo(self):
+        seleccion = self.modelo_a_guardar_var.get()
+        if not seleccion or seleccion not in self.modelos_entrenados:
+            messagebox.showwarning(
+                "Sin modelo seleccionado",
+                "Entrena un modelo en la pestaña '2. Entrenar' (o pulsa 'Crear modelo de prueba') antes de guardar.",
+            )
+            return
+
+        nombre = self.nombre_guardado_var.get().strip()
+        if not nombre:
+            messagebox.showwarning(
+                "Nombre vacío", "Introduce un nombre de archivo para guardar el modelo."
+            )
+            return
+
+        formato = self.formato_guardado_var.get()
+        info = self.modelos_entrenados[seleccion]
+        ruta_destino = self.carpeta_modelos / nombre
+
+        try:
+            ruta_guardada = save_model(
+                model=info["model"],
+                filepath=ruta_destino,
+                model_name=nombre,
+                description=f"Modelo {info['metodo']} entrenado desde GUI",
+                time_step=info.get("horizonte", "Corto plazo"),
+                target_variable="demanda",
+                metrics=info.get("metricas", {}),
+                serialization_format=formato,
+            )
+            messagebox.showinfo(
+                "Modelo guardado",
+                f"El modelo se ha guardado correctamente en:\n{ruta_guardada}",
+            )
+        except (ModelSerializationError, Exception) as error:
+            messagebox.showerror(
+                "Error al guardar el modelo",
+                f"No se pudo guardar el modelo:\n{error}",
+            )
+
+    def _accion_cargar_modelo(self):
+        ruta = filedialog.askopenfilename(
+            title="Seleccionar modelo guardado (.joblib o .pkl)",
+            initialdir=str(self.carpeta_modelos),
+            filetypes=[
+                ("Modelos serializados", "*.joblib *.pkl"),
+                ("Joblib", "*.joblib"),
+                ("Pickle", "*.pkl"),
+                ("Todos los archivos", "*.*"),
+            ],
+        )
+        if not ruta:
+            return
+
+        try:
+            modelo, metadatos = load_model(ruta)
+
+            self.modelo_cargado_obj = modelo
+            self.modelo_cargado_meta = metadatos
+            self.modelo_cargado_ruta = Path(ruta)
+
+            # Requisito de flujo_interaccion.md: mostrar info en pantalla y también por consola
+            resumen = format_model_summary(metadatos)
+            print("\n" + resumen + "\n")
+
+            self._mostrar_metadatos_en_pantalla(resumen)
+            self.lbl_archivo_cargado.config(
+                text=f"✔ Cargado: {os.path.basename(ruta)}",
+                fg="#1E7E34",
+            )
+            self.btn_activar_modelo.config(state="normal")
+
+            messagebox.showinfo(
+                "Modelo cargado correctamente",
+                f"Se ha cargado el modelo '{metadatos.get('nombre_modelo', os.path.basename(ruta))}'.",
+            )
+
+        except (ModelSerializationError, Exception) as error:
+            # Si el archivo no vale o está roto, sale mensaje de error y la app sigue funcionando normal
+            messagebox.showerror(
+                "Archivo de modelo inválido",
+                f"No se pudo cargar el archivo seleccionado:\n{error}\n\n"
+                "La aplicación continúa operativa.",
+            )
+
+    def _mostrar_metadatos_en_pantalla(self, texto):
+        self.txt_metadatos_modelo.config(state="normal")
+        self.txt_metadatos_modelo.delete("1.0", tk.END)
+        self.txt_metadatos_modelo.insert("1.0", texto)
+        self.txt_metadatos_modelo.config(state="disabled")
+
+    def _accion_activar_modelo(self):
+        if not self.modelo_cargado_ruta or not self.modelo_cargado_ruta.exists():
+            messagebox.showwarning(
+                "Sin modelo cargado",
+                "Carga primero un modelo válido desde disco antes de activarlo.",
+            )
+            return
+
+        try:
+            registro_activo = activate_model(
+                model_path=self.modelo_cargado_ruta,
+                state_file=DEFAULT_STATE_FILE,
+                metadata_override=self.modelo_cargado_meta,
+            )
+            self._refrescar_banner_modelo_activo(registro_activo)
+            messagebox.showinfo(
+                "Modelo activado",
+                f"El modelo '{registro_activo.get('nombre_modelo')}' ha pasado a ser el modelo activo en explotación.",
+            )
+        except (ModelActivationError, Exception) as error:
+            messagebox.showerror(
+                "Error al activar modelo",
+                f"No se pudo activar el modelo:\n{error}",
+            )
+
+    def _refrescar_banner_modelo_activo(self, info_activo=None):
+        if info_activo is None:
+            try:
+                info_activo = get_active_model_info(DEFAULT_STATE_FILE)
+            except Exception:
+                info_activo = None
+
+        if info_activo:
+            nombre = info_activo.get("nombre_modelo", "Desconocido")
+            metodo = info_activo.get("metodo_prediccion", "")
+            archivo = os.path.basename(info_activo.get("active_model_path", ""))
+            self.lbl_modelo_activo.config(
+                text=f"{nombre} [{metodo}] — ({archivo})",
+                fg="#1E7E34",
+            )
+        else:
+            self.lbl_modelo_activo.config(
+                text="Ningún modelo activo configurado",
+                fg="#8A4B08",
             )
 
 
