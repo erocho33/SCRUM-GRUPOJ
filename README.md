@@ -23,7 +23,7 @@ La aplicación permite:
 
 | Integrante | Rol |
 |---|---|
-| Ero García Ares | Scrum Master |
+| Ero García Ares | Developer y Scrum Master |
 | Juan Diego Lorenzo Vázquez | Developer |
 | Ander Gravato Rodelgo | Developer |
 | Antón Payno Míguez | Developer |
@@ -72,6 +72,11 @@ pytest -v --cov=src --cov-report=term-missing
 | `test_models.py` | Métricas (MAE, RMSE, MAPE), entrenamiento de varios modelos y errores con modelos no válidos |
 | `test_model_io.py` | Guardar y cargar modelos en `.joblib` y `.pkl`, y errores con archivos vacíos, corruptos o inexistentes |
 | `test_model_lifecycle.py` | Activar, sustituir y desactivar el modelo en explotación, con su historial |
+| `test_model_info.py` | Información del modelo: hiperparámetros, métricas y variables que usa |
+| `test_forecast.py` | Curva de demanda prevista junto a la real y la programada, y cambio de granularidad |
+| `test_ventanas.py` | Separación de los datos en ventanas incrementales por días |
+| `test_optimizer.py` | Búsqueda de los mejores hiperparámetros de cada modelo |
+| `test_optimizar_ventanas.py` | Optimización usando las ventanas por días, como en la pantalla Optimizar |
 | `test_flujo_usuario.py` | Pruebas funcionales del flujo completo del usuario: cargar CSV, entrenar, guardar, cargar, predecir y reentrenar, con datos reales de REE y casos de error |
 
 La interfaz gráfica (`src/gui.py`) se excluye de la cobertura porque se prueba manualmente.
@@ -94,23 +99,26 @@ Si alguna prueba falla, la ejecución aparece en rojo en la pestaña *Actions* y
 
 ## Manual de usuario
 
-La aplicación se abre con `python -m src.gui` desde la carpeta del proyecto (ver [Guía de instalación](#guía-de-instalación)). Arriba hay una barra con las cinco pantallas, que se usan en orden: primero se cargan los datos, después se entrenan los modelos y por último se guardan, se cargan y se activan.
+La aplicación se abre con `python -m src.gui` desde la carpeta del proyecto (ver [Guía de instalación](#guía-de-instalación)). Arriba hay una barra con las cinco pantallas, que se usan en orden: primero se cargan los datos, después se entrenan los modelos, luego se pueden optimizar y por último se guardan, se cargan y se activan.
 
 ![Pantalla inicial de la aplicación](docs/img/01_inicio.png)
 
-> En esta versión están disponibles las pantallas **1. Datos**, **2. Entrenar** y **5. Modelos**. Las pantallas **3. Visualizar** y **4. Optimizar** aparecen desactivadas porque se implementarán en el siguiente sprint.
+> La pantalla **4. Optimizar** está desactivada hasta que haya un modelo entrenado o cargado. La pantalla **3. Visualizar** todavía no está disponible.
 
 ### 1. Cargar los datos
 
 1. Pulsa **Cargar CSV** y elige un archivo de demanda. En la carpeta `data/` está `demanda_ree.csv`, con 4382 registros horarios descargados de REE.
 2. Si el archivo es válido, al lado del botón aparece *✔ Archivo válido* con el número de registros, y abajo se muestran las primeras 15 filas.
-3. Pulsa **Ir a Entrenar →** para pasar a la siguiente pantalla.
+3. En **Selección de columnas** elige cuál es la columna de fecha (entrada) y cuál la de demanda (salida), y pulsa **Aplicar columnas**. Si el archivo tiene `fecha` y `demanda`, ya salen elegidas.
+4. Pulsa **Ir a Entrenar →** para pasar a la siguiente pantalla.
 
 ![CSV cargado correctamente con la vista previa](docs/img/03_csv_cargado.png)
 
-El CSV tiene que tener una columna **`fecha`** (fecha y hora) y una columna **`demanda`** (en MW). Puede estar separado por comas o por punto y coma. Al cargarlo, la aplicación ordena las filas por fecha, elimina las fechas repetidas y rellena los valores de demanda que falten.
+El CSV tiene que tener una columna con la fecha y la hora y otra con la demanda en MW, y pueden llamarse de cualquier manera. Puede estar separado por comas o por punto y coma. Al cargarlo, la aplicación ordena las filas por fecha, elimina las fechas repetidas y rellena los valores de demanda que falten.
 
-Si el archivo no tiene esas columnas o no es un CSV, aparece *✖ CSV inválido* y una ventana que explica el error. La aplicación sigue funcionando y se puede cargar otro archivo.
+También se pueden cargar los datasets del cliente (`Dataset_Prevision_Demanda.csv` y `Dataset_Optimizacion_Demanda.csv`), que tienen las columnas `Hora` y `Real`. Como van cada 5 minutos, para entrenar se calcula la media de cada hora.
+
+Si el archivo no tiene una fecha y una demanda o no es un CSV, aparece *✖ CSV inválido* y una ventana que explica el error. La aplicación sigue funcionando y se puede cargar otro archivo.
 
 ![Error al cargar un CSV sin las columnas fecha y demanda](docs/img/02_csv_invalido.png)
 
@@ -134,6 +142,22 @@ Las métricas son:
 | MAPE (%) | Error medio en porcentaje. El objetivo del cliente es que sea menor del 1,5 % |
 
 El botón **Entrenar** está desactivado mientras no haya un CSV válido cargado, y si no se marca ningún modelo aparece un aviso.
+
+### 4. Optimizar un modelo
+
+Esta pantalla busca los hiperparámetros que mejor funcionan para un modelo. Se activa sola cuando hay un modelo entrenado o cargado.
+
+1. Elige el **modelo**. Se usan los datos que ya están cargados, o puedes pulsar **Cargar CSV actualizado** para usar otros más nuevos.
+2. Escribe los **días** de cada ventana: entrenamiento, validación y test. Por defecto son 30, 7 y 7.
+3. Pulsa **Separar y optimizar**. Los datos se dividen en incrementos, siempre en orden de fechas, y la tabla muestra cuántas filas tiene cada uno.
+4. Al terminar se ven el horizonte, la variable observada, el método, los mejores hiperparámetros y la métrica general.
+5. Pulsa **Guardar modelo optimizado** para guardarlo en un archivo. Después se puede cargar desde la pantalla **5. Modelos**.
+
+![Modelo optimizado con sus ventanas y métricas](docs/img/07_optimizar.png)
+
+En cada incremento crece la ventana de entrenamiento, y justo después van la de validación y la de test. Con la validación se eligen los hiperparámetros, y con el test se calcula la métrica general.
+
+Si no hay datos suficientes para un incremento, sale un mensaje que dice cuántos días hacen falta. Con `demanda_ree.csv` tarda menos de un minuto, pero con `Dataset_Optimizacion_Demanda.csv` puede tardar varios.
 
 ### 5. Guardar, cargar y activar modelos
 
@@ -174,7 +198,7 @@ El menú permite ver el modelo activo (opción 1), activar un modelo guardado (o
 
 ### Limitaciones de esta versión
 
-- Las pantallas **Visualizar** (gráficas de demanda real frente a la predicha) y **Optimizar** todavía no están disponibles.
-- La aplicación solo acepta CSV con las columnas `fecha` y `demanda`. Los datasets del cliente con columnas `hora`, `real`, `prevista` y `programada` todavía no se pueden cargar desde la interfaz.
+- La pantalla **Visualizar** (gráficas de demanda real frente a la predicha) todavía no está disponible.
+- Los modelos trabajan por horas. Si los datos van cada menos tiempo, se usa la media de cada hora.
 - El reentrenamiento solo está disponible desde la consola.
 
