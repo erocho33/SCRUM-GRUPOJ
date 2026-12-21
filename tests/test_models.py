@@ -20,7 +20,7 @@ def test_mape_se_calcula_bien():
     real = np.array([100.0, 200.0])
     pred = np.array([110.0, 180.0])  # errores del 10 % y del 10 %
     m = compute_metrics(real, pred)
-    assert m["MAPE (%)"] == pytest.approx(12.0)
+    assert m["MAPE (%)"] == pytest.approx(10.0)
 
 
 def test_entrena_modelos_y_ordena_por_mape(df_demanda):
