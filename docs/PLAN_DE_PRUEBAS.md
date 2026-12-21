@@ -110,6 +110,18 @@ Arrancar la aplicación con `python -m src.gui` y seguir los pasos. Anotar el re
 
 **Resumen de las pruebas manuales:** 13 pruebas · 10 OK · 3 FALLO (M03, M07, M08). Los fallos corresponden a E3, E4 y E6 del apartado 4.
 
+### Repetición de pruebas tras corregir E4 y E5
+
+Después de la tarea #34 (PR #13), que conecta el botón *Entrenar* con `src/models.py`, se repitieron las pruebas afectadas con `data/demanda_ree.csv`:
+
+| ID | Resultado obtenido |
+|---|---|
+| M05 | OK. La pantalla *2. Entrenar* ofrece Regresión Lineal, Ridge Regression, Random Forest y Gradient Boosting, que son los modelos de `src/models.py` |
+| M07 | OK. Con los cuatro modelos marcados se entrenan con 3486 registros y se prueban con 872. La tabla de métricas muestra, de mejor a peor: Gradient Boosting (MAE 417,1 · RMSE 559,6 · MAPE 1,36 %), Random Forest (1,51 %), Regresión Lineal (1,78 %) y Ridge Regression (1,78 %) |
+| M10 | OK. Al cargar el modelo guardado, el método predictivo es `GradientBoostingRegressor` con sus hiperparámetros reales y las métricas MAE 417,1, RMSE 559,58 y MAPE 1,356 % |
+
+Con esta corrección quedan 11 de 13 pruebas manuales en OK; solo siguen fallando M03 (E3) y M08 (E6).
+
 ## 4. Fallos detectados
 
 | ID | Fallo | Cómo se detectó | Estado |
@@ -117,8 +129,8 @@ Arrancar la aplicación con `python -m src.gui` y seguir los pasos. Anotar el re
 | E1 | `retrain_model_from_csv` fallaba siempre con modelos entrenados con DataFrames: `The truth value of an array with more than one element is ambiguous`. Se usaba `feature_names_in_` (array de NumPy) dentro de un `or`. | Test A38 en rojo en GitHub Actions | Corregido en `src/model_lifecycle.py` |
 | E2 | Uso de `Series.dt.dayofweek`, obsoleto en pandas (18 avisos `Pandas4Warning`). Dejará de funcionar en una versión futura de pandas. | Avisos en la ejecución de pytest | Corregido: `day_of_week` en `data_loader.py` y `features.py` |
 | E3 | La interfaz no carga los datasets del cliente (`Dataset_Prevision_Demanda.csv`, columnas `hora, real, prevista, programada`): solo acepta `fecha, demanda`. | Prueba manual M03 | Pendiente (equipo de interfaz) |
-| E4 | El botón *Entrenar* de la interfaz no usa `src/models.py`: crea un `DummyRegressor` que predice la media y muestra métricas falsas (MAE = 0, RMSE = 0). | Revisión de código y prueba manual M07 | Pendiente (equipo de interfaz) |
-| E5 | La interfaz ofrece *ARIMA* y *Red Neuronal (MLP)*, que no existen en `src/models.py`; y `src/models.py` tiene *Ridge* y *Gradient Boosting*, que no salen en la interfaz. | Revisión de código | Pendiente |
+| E4 | El botón *Entrenar* de la interfaz no usa `src/models.py`: crea un `DummyRegressor` que predice la media y muestra métricas falsas (MAE = 0, RMSE = 0). | Revisión de código y prueba manual M07 | Corregido en la tarea #34 (PR #13) |
+| E5 | La interfaz ofrece *ARIMA* y *Red Neuronal (MLP)*, que no existen en `src/models.py`; y `src/models.py` tiene *Ridge* y *Gradient Boosting*, que no salen en la interfaz. | Revisión de código | Corregido en la tarea #34 (PR #13): la interfaz ofrece los modelos de `src/models.py` |
 | E6 | No hay visualización gráfica de predicción frente a demanda real. | Prueba manual M08 | Pendiente |
 | E7 | El preprocesado rellena huecos por interpolación lineal; no hay opción de rellenar con media o mediana como pide la historia #31. | Revisión frente a los criterios de aceptación | Pendiente |
 | E8 | Al cargar un archivo que no es CSV, el mensaje muestra el error técnico de pandas en inglés ("Expected 7 fields in line 10, saw 8") en lugar de un mensaje claro para el usuario. | Prueba manual M04 | Pendiente (mejora de usabilidad) |
