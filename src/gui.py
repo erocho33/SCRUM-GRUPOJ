@@ -4,12 +4,12 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 import numpy as np
+import pandas as pd
 from sklearn.dummy import DummyRegressor
 
 # Aseguramos las importaciones tanto con `python -m src.gui` como con `python src/gui.py`
 try:
-    from src.data_loader import load_demand_csv, split_train_test
-    from src.features import build_features
+    from src.data_loader import load_demand_csv
     from src.model_io import (
         ModelSerializationError,
         format_model_summary,
@@ -25,8 +25,7 @@ try:
     from src.models import AVAILABLE_MODELS, train_and_evaluate_models
 except ModuleNotFoundError:
     sys.path.append(str(Path(__file__).resolve().parent))
-    from data_loader import load_demand_csv, split_train_test
-    from features import build_features
+    from data_loader import load_demand_csv
     from model_io import (
         ModelSerializationError,
         format_model_summary,
@@ -43,20 +42,19 @@ except ModuleNotFoundError:
 
 
 class AplicacionPrediccionREE(tk.Tk):
-    """Interfaz gráfica principal alineada con flujo_interaccion.md (Tareas #23 y #29).
+    """Interfaz gráfica principal alineada con flujo_interaccion.md (Tareas #23, #29 y #33).
 
     Implementa:
-    - Pantalla 1 (Datos): Carga y validación de CSV (`load_demand_csv`) + vista previa.
-    - Pantalla 2 (Entrenar): Selección de horizonte y modelos.
-    - Pantalla 5 (Modelos): Guardar, cargar y activar modelos en explotación
-      conectado con `src/model_io.py` y `src/model_lifecycle.py`.
+    - Pantalla 1 (Datos): Carga y validación de CSV + selección de columnas de entrada y salida.
+    - Pantalla 2 (Entrenar): Selección de horizonte y modelos reales + tabla de métricas.
+    - Pantalla 5 (Modelos): Guardar, cargar y activar modelos en explotación.
     """
 
     def __init__(self, callback_entrenar=None):
         super().__init__()
         self.title("Sistema de Previsión de Demanda y Renovable - REE")
-        self.geometry("920x660")
-        self.minsize(820, 580)
+        self.geometry("960x700")
+        self.minsize(840, 600)
 
         self.callback_entrenar = callback_entrenar
         self.carpeta_modelos = Path(__file__).resolve().parent.parent / "models"
@@ -67,6 +65,14 @@ class AplicacionPrediccionREE(tk.Tk):
         self.ruta_csv = None
         self.csv_valido = False
         self.modelos_entrenados = {}
+        self.ultima_tabla_metricas = None
+
+        # Estado de columnas seleccionadas (Tarea #33)
+        self.columnas_csv = []
+        self.col_entrada_var = tk.StringVar(value="fecha")
+        self.col_salida_var = tk.StringVar(value="demanda")
+        self.col_entrada = "fecha"
+        self.col_salida = "demanda"
 
         # Estado compartido: Persistencia y Ciclo de vida (HU #2 - Tarea #29)
         self.modelo_cargado_obj = None
@@ -75,9 +81,9 @@ class AplicacionPrediccionREE(tk.Tk):
 
         # Variables de control Pantalla 2
         self.horizonte_var = tk.StringVar(value="Corto plazo")
-        # Los modelos salen de models.py, así la interfaz solo ofrece los que existen
         self.modelos_vars = {
-            nombre: tk.BooleanVar(value=True) for nombre in AVAILABLE_MODELS
+            nombre: tk.BooleanVar(value=(i < 2))
+            for i, nombre in enumerate(AVAILABLE_MODELS)
         }
 
         # Variables de control Pantalla 5 (Modelos)
@@ -149,7 +155,7 @@ class AplicacionPrediccionREE(tk.Tk):
         self.pantallas[nombre_pantalla].pack(fill="both", expand=True)
 
     # ------------------------------------------------------------------
-    # PANTALLA 1: DATOS (Carga de CSV -> ¿CSV correcto? -> Ver datos)
+    # PANTALLA 1: DATOS (Carga de CSV + Selección de columnas - Tarea #33)
     # ------------------------------------------------------------------
     def _construir_pantalla_datos(self):
         frame = tk.Frame(self.contenedor)
@@ -184,13 +190,64 @@ class AplicacionPrediccionREE(tk.Tk):
         )
         self.lbl_estado_csv.pack(side="left")
 
+        # Panel de selección de columnas (Tarea #33)
+        marco_columnas = tk.LabelFrame(
+            frame,
+            text="Selección de columnas de entrada y salida",
+            font=("Segoe UI", 9, "bold"),
+            padx=10,
+            pady=8,
+        )
+        marco_columnas.pack(fill="x", pady=(8, 4))
+
+        tk.Label(
+            marco_columnas,
+            text="Entrada (fecha/tiempo):",
+            font=("Segoe UI", 9),
+        ).pack(side="left")
+
+        self.combo_col_entrada = ttk.Combobox(
+            marco_columnas,
+            textvariable=self.col_entrada_var,
+            state="readonly",
+            width=20,
+        )
+        self.combo_col_entrada.pack(side="left", padx=(6, 16))
+
+        tk.Label(
+            marco_columnas,
+            text="Salida (objetivo):",
+            font=("Segoe UI", 9),
+        ).pack(side="left")
+
+        self.combo_col_salida = ttk.Combobox(
+            marco_columnas,
+            textvariable=self.col_salida_var,
+            state="readonly",
+            width=20,
+        )
+        self.combo_col_salida.pack(side="left", padx=(6, 16))
+
+        self.btn_aplicar_columnas = tk.Button(
+            marco_columnas,
+            text="Aplicar columnas",
+            font=("Segoe UI", 9, "bold"),
+            bg="#1B365D",
+            fg="white",
+            padx=12,
+            pady=2,
+            state="disabled",
+            command=self._aplicar_y_cargar_csv,
+        )
+        self.btn_aplicar_columnas.pack(side="left")
+
         marco_tabla = tk.LabelFrame(
             frame,
             text="Vista previa de la serie temporal (primeras filas validadas)",
             padx=10,
             pady=10,
         )
-        marco_tabla.pack(fill="both", expand=True, pady=(15, 5))
+        marco_tabla.pack(fill="both", expand=True, pady=(12, 5))
 
         scroll_y = ttk.Scrollbar(marco_tabla, orient="vertical")
         scroll_x = ttk.Scrollbar(marco_tabla, orient="horizontal")
@@ -230,13 +287,66 @@ class AplicacionPrediccionREE(tk.Tk):
             return
 
         try:
-            df = load_demand_csv(ruta)
-            self.df_datos = df
+            # Leemos solo las cabeceras para poblar los desplegables de columnas
+            cabecera = pd.read_csv(ruta, sep=None, engine="python", nrows=0)
+            columnas = [str(c).strip().lower() for c in cabecera.columns]
+            if len(columnas) < 2:
+                raise ValueError(
+                    "El CSV debe tener al menos 2 columnas (entrada y salida)."
+                )
+
             self.ruta_csv = ruta
+            self.columnas_csv = columnas
+            self.combo_col_entrada["values"] = columnas
+            self.combo_col_salida["values"] = columnas
+            self.btn_aplicar_columnas.config(state="normal")
+
+            # Preselección inteligente por defecto
+            self.col_entrada_var.set("fecha" if "fecha" in columnas else columnas[0])
+            if "demanda" in columnas:
+                self.col_salida_var.set("demanda")
+            else:
+                self.col_salida_var.set(
+                    columnas[1] if len(columnas) > 1 else columnas[0]
+                )
+
+            self._aplicar_y_cargar_csv()
+
+        except ValueError as error_validacion:
+            self._resetear_estado_csv(str(error_validacion))
+        except Exception as error_inesperado:
+            self._resetear_estado_csv(f"Error al leer el archivo: {error_inesperado}")
+
+    def _aplicar_y_cargar_csv(self):
+        if not self.ruta_csv:
+            return
+
+        col_in = self.col_entrada_var.get().strip().lower()
+        col_out = self.col_salida_var.get().strip().lower()
+
+        if col_in == col_out:
+            messagebox.showwarning(
+                "Columnas inválidas",
+                "La columna de entrada y la de salida deben ser distintas.",
+            )
+            return
+
+        try:
+            df = load_demand_csv(
+                self.ruta_csv,
+                date_col=col_in,
+                target_col=col_out,
+            )
+            self.df_datos = df
             self.csv_valido = True
+            self.col_entrada = col_in
+            self.col_salida = col_out
 
             self.lbl_estado_csv.config(
-                text=f"✔ Archivo válido: {os.path.basename(ruta)} ({len(df)} registros)",
+                text=(
+                    f"✔ Archivo válido: {os.path.basename(self.ruta_csv)} "
+                    f"({len(df)} registros | {col_in} → {col_out})"
+                ),
                 fg="#1E7E34",
             )
             self._mostrar_primeras_filas(df.head(15))
@@ -251,6 +361,10 @@ class AplicacionPrediccionREE(tk.Tk):
         self.df_datos = None
         self.ruta_csv = None
         self.csv_valido = False
+        self.columnas_csv = []
+        self.combo_col_entrada["values"] = ()
+        self.combo_col_salida["values"] = ()
+        self.btn_aplicar_columnas.config(state="disabled")
         self._limpiar_tabla()
         self._actualizar_estado_entrenamiento(habilitado=False)
 
@@ -260,7 +374,7 @@ class AplicacionPrediccionREE(tk.Tk):
         )
         messagebox.showerror(
             "Error de validación de CSV",
-            f"{mensaje_error}\n\nPor favor, selecciona un archivo CSV válido (columnas 'fecha' y 'demanda').",
+            f"{mensaje_error}\n\nPor favor, selecciona un archivo CSV válido con columnas de entrada y salida.",
         )
 
     def _mostrar_primeras_filas(self, df_head):
@@ -281,7 +395,7 @@ class AplicacionPrediccionREE(tk.Tk):
         self.tabla_preview["columns"] = ()
 
     # ------------------------------------------------------------------
-    # PANTALLA 2: ENTRENAR (Horizonte Corto/Medio plazo + Modelos)
+    # PANTALLA 2: ENTRENAR (Horizonte + Modelos reales + Métricas)
     # ------------------------------------------------------------------
     def _construir_pantalla_entrenar(self):
         frame = tk.Frame(self.contenedor)
@@ -298,7 +412,7 @@ class AplicacionPrediccionREE(tk.Tk):
             font=("Segoe UI", 9, "italic"),
             fg="#B25900",
         )
-        self.lbl_aviso_csv.pack(anchor="w", pady=(0, 15))
+        self.lbl_aviso_csv.pack(anchor="w", pady=(0, 10))
 
         marco_horizonte = tk.LabelFrame(
             frame,
@@ -307,7 +421,7 @@ class AplicacionPrediccionREE(tk.Tk):
             padx=15,
             pady=10,
         )
-        marco_horizonte.pack(fill="x", pady=8)
+        marco_horizonte.pack(fill="x", pady=6)
 
         tk.Radiobutton(
             marco_horizonte,
@@ -332,7 +446,7 @@ class AplicacionPrediccionREE(tk.Tk):
             padx=15,
             pady=10,
         )
-        marco_modelos.pack(fill="x", pady=8)
+        marco_modelos.pack(fill="x", pady=6)
 
         for nombre_modelo, var in self.modelos_vars.items():
             tk.Checkbutton(
@@ -352,24 +466,31 @@ class AplicacionPrediccionREE(tk.Tk):
             state="disabled",
             command=self._accion_entrenar,
         )
-        self.btn_entrenar.pack(fill="x", pady=(10, 0))
+        self.btn_entrenar.pack(fill="x", pady=(12, 8))
 
         marco_metricas = tk.LabelFrame(
             frame,
-            text="3. Métricas en el conjunto de test (de mejor a peor)",
+            text="3. Resultados de métricas",
             font=("Segoe UI", 10, "bold"),
-            padx=15,
+            padx=10,
             pady=8,
         )
-        marco_metricas.pack(fill="both", expand=True, pady=(10, 0))
+        marco_metricas.pack(fill="both", expand=True, pady=(4, 0))
 
-        columnas = ("Modelo", "MAE", "RMSE", "MAPE (%)")
         self.tabla_metricas = ttk.Treeview(
-            marco_metricas, columns=columnas, show="headings", height=4
+            marco_metricas,
+            columns=("modelo", "MAE", "RMSE", "MAPE"),
+            show="headings",
+            height=6,
         )
-        for col in columnas:
-            self.tabla_metricas.heading(col, text=col)
-            self.tabla_metricas.column(col, width=150, anchor="center")
+        for col, ancho in [
+            ("modelo", 240),
+            ("MAE", 120),
+            ("RMSE", 120),
+            ("MAPE", 120),
+        ]:
+            self.tabla_metricas.heading(col, text=col.upper() if col != "modelo" else "Modelo")
+            self.tabla_metricas.column(col, width=ancho, anchor="center")
         self.tabla_metricas.pack(fill="both", expand=True)
 
         return frame
@@ -378,12 +499,13 @@ class AplicacionPrediccionREE(tk.Tk):
         estado = "normal" if habilitado else "disabled"
         self.btn_entrenar.config(state=estado)
         self.btn_ir_entrenar.config(state=estado)
-        # Las métricas de la tabla eran del CSV anterior
-        self._limpiar_metricas()
 
         if habilitado:
             self.lbl_aviso_csv.config(
-                text=f"Dataset listo: {os.path.basename(self.ruta_csv)} ({len(self.df_datos)} filas)",
+                text=(
+                    f"Dataset listo: {os.path.basename(self.ruta_csv)} "
+                    f"({len(self.df_datos)} filas | {self.col_entrada} → {self.col_salida})"
+                ),
                 fg="#1E7E34",
             )
         else:
@@ -414,85 +536,53 @@ class AplicacionPrediccionREE(tk.Tk):
             "dataframe": self.df_datos,
             "horizonte": self.horizonte_var.get(),
             "modelos": modelos_seleccionados,
+            "col_entrada": self.col_entrada,
+            "col_salida": self.col_salida,
         }
 
         if self.callback_entrenar:
             resultados = self.callback_entrenar(configuracion)
             if isinstance(resultados, dict):
                 self.modelos_entrenados.update(resultados)
-        else:
-            self._entrenar_modelos(configuracion)
-
-    def _entrenar_modelos(self, configuracion):
-        """Entrena los modelos marcados y enseña sus métricas en la tabla."""
-        horizonte = configuracion["horizonte"]
-        self.btn_entrenar.config(state="disabled", text="Entrenando...")
-        self.update_idletasks()
+            return
 
         try:
-            datos = build_features(
-                configuracion["dataframe"],
-                horizon="medio" if horizonte == "Medio plazo" else "corto",
+            trained_models, metrics_df, _preds = train_and_evaluate_models(
+                self.df_datos,
+                modelos_seleccionados,
+                horizonte=configuracion["horizonte"],
             )
-            # El 80 % primero es para entrenar y el 20 % final para test
-            X_train, X_test, y_train, y_test, fechas_test = split_train_test(datos)
-            modelos, metricas, predicciones = train_and_evaluate_models(
-                X_train, X_test, y_train, y_test, configuracion["modelos"]
+            self.ultima_tabla_metricas = metrics_df
+
+            self.tabla_metricas.delete(*self.tabla_metricas.get_children())
+            if metrics_df is not None and not metrics_df.empty:
+                for _, fila in metrics_df.iterrows():
+                    nombre_m = str(fila.get("modelo", fila.name))
+                    mae = fila.get("MAE", "-")
+                    rmse = fila.get("RMSE", "-")
+                    mape = fila.get("MAPE", "-")
+                    self.tabla_metricas.insert("", "end", values=(nombre_m, mae, rmse, mape))
+
+            if isinstance(trained_models, dict):
+                for nombre_m, obj_m in trained_models.items():
+                    etiqueta = f"{nombre_m} ({configuracion['horizonte']})"
+                    self.modelos_entrenados[etiqueta] = {
+                        "model": obj_m,
+                        "metodo": nombre_m,
+                        "horizonte": configuracion["horizonte"],
+                        "metricas": {},
+                    }
+
+            messagebox.showinfo(
+                "Entrenamiento completado",
+                f"Se han entrenado {len(modelos_seleccionados)} modelo(s).\n"
+                "Revisa la tabla de métricas o ve a '5. Modelos' para guardarlos y activarlos.",
             )
         except Exception as error:
             messagebox.showerror(
-                "Error al entrenar",
-                f"No se pudieron entrenar los modelos:\n{error}\n\n"
-                "Comprueba que el CSV tiene suficientes registros.",
+                "Error durante el entrenamiento",
+                f"No se pudo completar el entrenamiento:\n{error}",
             )
-            return
-        finally:
-            self.btn_entrenar.config(state="normal", text="Entrenar")
-
-        for _, fila in metricas.iterrows():
-            nombre = fila["Modelo"]
-            self.modelos_entrenados[f"{nombre} ({horizonte})"] = {
-                "model": modelos[nombre],
-                "metodo": nombre,
-                "horizonte": horizonte,
-                "metricas": {
-                    "MAE": float(fila["MAE"]),
-                    "RMSE": float(fila["RMSE"]),
-                    "MAPE (%)": float(fila["MAPE (%)"]),
-                },
-                # Se guardan para poder dibujar la gráfica en la pantalla Visualizar
-                "fechas_test": fechas_test,
-                "y_test": y_test,
-                "prediccion": predicciones[nombre],
-            }
-
-        self._mostrar_metricas(metricas)
-        mejor = metricas.iloc[0]
-        messagebox.showinfo(
-            "Entrenamiento completado",
-            f"Se han entrenado {len(modelos)} modelo(s) con {len(X_train)} registros "
-            f"y se han probado con {len(X_test)}.\n\n"
-            f"Mejor modelo: {mejor['Modelo']} (MAPE {mejor['MAPE (%)']:.2f} %)\n\n"
-            "Ya puedes ir a '5. Modelos' para guardarlos y activarlos.",
-        )
-
-    def _mostrar_metricas(self, metricas):
-        """Rellena la tabla de métricas, que ya viene ordenada por MAPE."""
-        self._limpiar_metricas()
-        for _, fila in metricas.iterrows():
-            self.tabla_metricas.insert(
-                "",
-                "end",
-                values=(
-                    fila["Modelo"],
-                    f"{fila['MAE']:.1f}",
-                    f"{fila['RMSE']:.1f}",
-                    f"{fila['MAPE (%)']:.2f}",
-                ),
-            )
-
-    def _limpiar_metricas(self):
-        self.tabla_metricas.delete(*self.tabla_metricas.get_children())
 
     # ------------------------------------------------------------------
     # PANTALLA 5: MODELOS (Guardar, Cargar y Activar - Tarea #29)
@@ -638,7 +728,6 @@ class AplicacionPrediccionREE(tk.Tk):
         )
         self.lbl_archivo_cargado.pack(side="left", padx=6)
 
-        # Panel de metadatos del modelo cargado (misma info que sale por consola)
         self.txt_metadatos_modelo = tk.Text(
             marco_cargar,
             height=9,
@@ -659,7 +748,6 @@ class AplicacionPrediccionREE(tk.Tk):
             self.modelo_a_guardar_var.set(opciones[0])
 
     def _crear_modelo_prueba_rapido(self):
-        """Permite probar Guardar/Cargar/Activar sin tener que pasar antes por un CSV."""
         estimador = DummyRegressor(strategy="mean")
         estimador.fit(np.array([[0], [1], [2]]), np.array([24000.0, 23500.0, 25000.0]))
         etiqueta = "Modelo Base Demo (Corto plazo)"
@@ -702,7 +790,7 @@ class AplicacionPrediccionREE(tk.Tk):
                 model_name=nombre,
                 description=f"Modelo {info['metodo']} entrenado desde GUI",
                 time_step=info.get("horizonte", "Corto plazo"),
-                target_variable="demanda",
+                target_variable=self.col_salida,
                 metrics=info.get("metricas", {}),
                 serialization_format=formato,
             )
@@ -737,7 +825,6 @@ class AplicacionPrediccionREE(tk.Tk):
             self.modelo_cargado_meta = metadatos
             self.modelo_cargado_ruta = Path(ruta)
 
-            # Requisito de flujo_interaccion.md: mostrar info en pantalla y también por consola
             resumen = format_model_summary(metadatos)
             print("\n" + resumen + "\n")
 
@@ -754,7 +841,6 @@ class AplicacionPrediccionREE(tk.Tk):
             )
 
         except (ModelSerializationError, Exception) as error:
-            # Si el archivo no vale o está roto, sale mensaje de error y la app sigue funcionando normal
             messagebox.showerror(
                 "Archivo de modelo inválido",
                 f"No se pudo cargar el archivo seleccionado:\n{error}\n\n"
