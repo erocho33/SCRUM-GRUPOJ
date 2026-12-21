@@ -8,7 +8,8 @@ from sklearn.dummy import DummyRegressor
 
 # Aseguramos las importaciones tanto con `python -m src.gui` como con `python src/gui.py`
 try:
-    from src.data_loader import load_demand_csv
+    from src.data_loader import load_demand_csv, split_train_test
+    from src.features import build_features
     from src.model_io import (
         ModelSerializationError,
         format_model_summary,
@@ -21,9 +22,11 @@ try:
         activate_model,
         get_active_model_info,
     )
+    from src.models import AVAILABLE_MODELS, train_and_evaluate_models
 except ModuleNotFoundError:
     sys.path.append(str(Path(__file__).resolve().parent))
-    from data_loader import load_demand_csv
+    from data_loader import load_demand_csv, split_train_test
+    from features import build_features
     from model_io import (
         ModelSerializationError,
         format_model_summary,
@@ -36,6 +39,7 @@ except ModuleNotFoundError:
         activate_model,
         get_active_model_info,
     )
+    from models import AVAILABLE_MODELS, train_and_evaluate_models
 
 
 class AplicacionPrediccionREE(tk.Tk):
@@ -71,11 +75,9 @@ class AplicacionPrediccionREE(tk.Tk):
 
         # Variables de control Pantalla 2
         self.horizonte_var = tk.StringVar(value="Corto plazo")
+        # Los modelos salen de models.py, así la interfaz solo ofrece los que existen
         self.modelos_vars = {
-            "ARIMA": tk.BooleanVar(value=True),
-            "Random Forest": tk.BooleanVar(value=True),
-            "Regresión Lineal": tk.BooleanVar(value=False),
-            "Red Neuronal (MLP)": tk.BooleanVar(value=False),
+            nombre: tk.BooleanVar(value=True) for nombre in AVAILABLE_MODELS
         }
 
         # Variables de control Pantalla 5 (Modelos)
@@ -350,7 +352,25 @@ class AplicacionPrediccionREE(tk.Tk):
             state="disabled",
             command=self._accion_entrenar,
         )
-        self.btn_entrenar.pack(fill="x", pady=(20, 0))
+        self.btn_entrenar.pack(fill="x", pady=(10, 0))
+
+        marco_metricas = tk.LabelFrame(
+            frame,
+            text="3. Métricas en el conjunto de test (de mejor a peor)",
+            font=("Segoe UI", 10, "bold"),
+            padx=15,
+            pady=8,
+        )
+        marco_metricas.pack(fill="both", expand=True, pady=(10, 0))
+
+        columnas = ("Modelo", "MAE", "RMSE", "MAPE (%)")
+        self.tabla_metricas = ttk.Treeview(
+            marco_metricas, columns=columnas, show="headings", height=4
+        )
+        for col in columnas:
+            self.tabla_metricas.heading(col, text=col)
+            self.tabla_metricas.column(col, width=150, anchor="center")
+        self.tabla_metricas.pack(fill="both", expand=True)
 
         return frame
 
@@ -358,6 +378,8 @@ class AplicacionPrediccionREE(tk.Tk):
         estado = "normal" if habilitado else "disabled"
         self.btn_entrenar.config(state=estado)
         self.btn_ir_entrenar.config(state=estado)
+        # Las métricas de la tabla eran del CSV anterior
+        self._limpiar_metricas()
 
         if habilitado:
             self.lbl_aviso_csv.config(
@@ -399,27 +421,78 @@ class AplicacionPrediccionREE(tk.Tk):
             if isinstance(resultados, dict):
                 self.modelos_entrenados.update(resultados)
         else:
-            # Creamos estimadores ajustados sobre la demanda cargada para poder
-            # guardarlos en la Pantalla 5 hasta conectar el motor completo de models.py
-            y = self.df_datos["demanda"].to_numpy()
-            X = np.arange(len(y)).reshape(-1, 1)
-            for nombre in modelos_seleccionados:
-                estimador = DummyRegressor(strategy="mean")
-                estimador.fit(X, y)
-                etiqueta = f"{nombre} ({configuracion['horizonte']})"
-                self.modelos_entrenados[etiqueta] = {
-                    "model": estimador,
-                    "metodo": nombre,
-                    "horizonte": configuracion["horizonte"],
-                    "metricas": {"MAE": 0.0, "RMSE": 0.0},
-                }
+            self._entrenar_modelos(configuracion)
 
-            messagebox.showinfo(
-                "Entrenamiento completado",
-                f"Se han preparado {len(modelos_seleccionados)} modelo(s) en memoria:\n"
-                f"• {', '.join(modelos_seleccionados)}\n\n"
-                "Ya puedes ir a '5. Modelos' para guardarlos y activarlos.",
+    def _entrenar_modelos(self, configuracion):
+        """Entrena los modelos marcados y enseña sus métricas en la tabla."""
+        horizonte = configuracion["horizonte"]
+        self.btn_entrenar.config(state="disabled", text="Entrenando...")
+        self.update_idletasks()
+
+        try:
+            datos = build_features(
+                configuracion["dataframe"],
+                horizon="medio" if horizonte == "Medio plazo" else "corto",
             )
+            # El 80 % primero es para entrenar y el 20 % final para test
+            X_train, X_test, y_train, y_test, fechas_test = split_train_test(datos)
+            modelos, metricas, predicciones = train_and_evaluate_models(
+                X_train, X_test, y_train, y_test, configuracion["modelos"]
+            )
+        except Exception as error:
+            messagebox.showerror(
+                "Error al entrenar",
+                f"No se pudieron entrenar los modelos:\n{error}\n\n"
+                "Comprueba que el CSV tiene suficientes registros.",
+            )
+            return
+        finally:
+            self.btn_entrenar.config(state="normal", text="Entrenar")
+
+        for _, fila in metricas.iterrows():
+            nombre = fila["Modelo"]
+            self.modelos_entrenados[f"{nombre} ({horizonte})"] = {
+                "model": modelos[nombre],
+                "metodo": nombre,
+                "horizonte": horizonte,
+                "metricas": {
+                    "MAE": float(fila["MAE"]),
+                    "RMSE": float(fila["RMSE"]),
+                    "MAPE (%)": float(fila["MAPE (%)"]),
+                },
+                # Se guardan para poder dibujar la gráfica en la pantalla Visualizar
+                "fechas_test": fechas_test,
+                "y_test": y_test,
+                "prediccion": predicciones[nombre],
+            }
+
+        self._mostrar_metricas(metricas)
+        mejor = metricas.iloc[0]
+        messagebox.showinfo(
+            "Entrenamiento completado",
+            f"Se han entrenado {len(modelos)} modelo(s) con {len(X_train)} registros "
+            f"y se han probado con {len(X_test)}.\n\n"
+            f"Mejor modelo: {mejor['Modelo']} (MAPE {mejor['MAPE (%)']:.2f} %)\n\n"
+            "Ya puedes ir a '5. Modelos' para guardarlos y activarlos.",
+        )
+
+    def _mostrar_metricas(self, metricas):
+        """Rellena la tabla de métricas, que ya viene ordenada por MAPE."""
+        self._limpiar_metricas()
+        for _, fila in metricas.iterrows():
+            self.tabla_metricas.insert(
+                "",
+                "end",
+                values=(
+                    fila["Modelo"],
+                    f"{fila['MAE']:.1f}",
+                    f"{fila['RMSE']:.1f}",
+                    f"{fila['MAPE (%)']:.2f}",
+                ),
+            )
+
+    def _limpiar_metricas(self):
+        self.tabla_metricas.delete(*self.tabla_metricas.get_children())
 
     # ------------------------------------------------------------------
     # PANTALLA 5: MODELOS (Guardar, Cargar y Activar - Tarea #29)
