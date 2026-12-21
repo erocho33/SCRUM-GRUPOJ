@@ -24,6 +24,7 @@ try:
         get_active_model_info,
     )
     from src.models import AVAILABLE_MODELS, train_and_evaluate_models
+    from src.pantalla_optimizar import PantallaOptimizar
 except ModuleNotFoundError:
     sys.path.append(str(Path(__file__).resolve().parent))
     from data_loader import load_demand_csv, split_train_test
@@ -41,6 +42,7 @@ except ModuleNotFoundError:
         get_active_model_info,
     )
     from models import AVAILABLE_MODELS, train_and_evaluate_models
+    from pantalla_optimizar import PantallaOptimizar
 
 
 class AplicacionPrediccionREE(tk.Tk):
@@ -138,6 +140,7 @@ class AplicacionPrediccionREE(tk.Tk):
         self.pantallas = {
             "Datos": self._construir_pantalla_datos(),
             "Entrenar": self._construir_pantalla_entrenar(),
+            "Optimizar": PantallaOptimizar(self.contenedor, self),
             "Modelos": self._construir_pantalla_modelos(),
         }
 
@@ -152,8 +155,15 @@ class AplicacionPrediccionREE(tk.Tk):
         if nombre_pantalla == "Modelos":
             self._actualizar_combo_modelos_entrenados()
             self._refrescar_banner_modelo_activo()
+        elif nombre_pantalla == "Optimizar":
+            self.pantallas["Optimizar"].actualizar()
 
         self.pantallas[nombre_pantalla].pack(fill="both", expand=True)
+
+    def _habilitar_optimizar(self):
+        """Activa la pantalla Optimizar cuando ya hay un modelo entrenado o cargado."""
+        if self.modelos_entrenados or self.modelo_cargado_obj is not None:
+            self.botones_menu["Optimizar"].config(state="normal", fg="white")
 
     # ------------------------------------------------------------------
     # PANTALLA 1: DATOS (Carga de CSV + Selección de columnas - Tarea #33)
@@ -548,6 +558,7 @@ class AplicacionPrediccionREE(tk.Tk):
             resultados = self.callback_entrenar(configuracion)
             if isinstance(resultados, dict):
                 self.modelos_entrenados.update(resultados)
+                self._habilitar_optimizar()
         else:
             self._entrenar_modelos(configuracion)
 
@@ -594,6 +605,7 @@ class AplicacionPrediccionREE(tk.Tk):
                 "prediccion": predicciones[nombre],
             }
 
+        self._habilitar_optimizar()
         self._mostrar_metricas(metricas)
         mejor = metricas.iloc[0]
         messagebox.showinfo(
@@ -796,6 +808,7 @@ class AplicacionPrediccionREE(tk.Tk):
             "metricas": {"MAE": 500.0, "RMSE": 612.37},
         }
         self._actualizar_combo_modelos_entrenados()
+        self._habilitar_optimizar()
         messagebox.showinfo(
             "Modelo de prueba listo",
             "Se ha creado un modelo entrenado de prueba en memoria. Ya puedes guardarlo.",
@@ -872,6 +885,7 @@ class AplicacionPrediccionREE(tk.Tk):
                 fg="#1E7E34",
             )
             self.btn_activar_modelo.config(state="normal")
+            self._habilitar_optimizar()
 
             messagebox.showinfo(
                 "Modelo cargado correctamente",
