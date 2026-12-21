@@ -94,19 +94,21 @@ Arrancar la aplicación con `python -m src.gui` y seguir los pasos. Anotar el re
 
 | ID | Acciones del usuario | Resultado esperado | Resultado obtenido |
 |---|---|---|---|
-| M01 | Abrir la aplicación | Se abre la ventana con el menú de pantallas | |
-| M02 | *1. Datos* → *Cargar CSV* → `data/demanda_ree.csv` | "✔ Archivo válido: demanda_ree.csv (4382 registros)" y vista previa | |
-| M03 | *1. Datos* → *Cargar CSV* → `data/Dataset_Prevision_Demanda.csv` (dataset del cliente) | El archivo se carga | |
-| M04 | *Cargar CSV* con un archivo sin columnas válidas | "✖ CSV inválido" y ventana de error | |
-| M05 | *2. Entrenar* sin haber cargado un CSV | Aviso "Debes cargar un CSV válido antes de entrenar" | |
-| M06 | *2. Entrenar* con CSV cargado y ningún modelo marcado | Aviso "Selecciona al menos un modelo" | |
-| M07 | *2. Entrenar* con CSV cargado, *Random Forest* marcado → *Entrenar* | Se entrena Random Forest y se muestran sus métricas reales (MAE, RMSE, MAPE) | |
-| M08 | Ver la gráfica de demanda real frente a predicha | Se muestra una gráfica con las dos curvas | |
-| M09 | *5. Modelos* → elegir el modelo entrenado → *Guardar modelo* (`.joblib`) | Mensaje de guardado y archivo nuevo en `models/` | |
-| M10 | *5. Modelos* → *Cargar modelo…* → elegir el `.joblib` guardado | "✔ Cargado" y se muestran sus metadatos | |
-| M11 | *Cargar modelo…* → elegir un archivo `.csv` | Ventana de error, la aplicación no se cierra | |
-| M12 | *Activar modelo cargado* | El recuadro "MODELO ACTIVO EN EXPLOTACIÓN" muestra el modelo | |
-| M13 | *Activar modelo cargado* sin haber cargado ninguno | Aviso indicando que primero hay que cargar un modelo | |
+| M01 | Abrir la aplicación | Se abre la ventana con el menú de pantallas | OK. Las pantallas 3. Visualizar y 4. Optimizar aparecen desactivadas |
+| M02 | *1. Datos* → *Cargar CSV* → `data/demanda_ree.csv` | "✔ Archivo válido: demanda_ree.csv (4382 registros)" y vista previa | OK. Muestra "✔ Archivo válido: demanda_ree.csv (4382 registros)" y la vista previa con las columnas fecha y demanda |
+| M03 | *1. Datos* → *Cargar CSV* → `data/Dataset_Prevision_Demanda.csv` (dataset del cliente) | El archivo se carga | FALLO (E3). Muestra "✖ CSV inválido" y la ventana "El CSV debe contener las columnas 'fecha' y 'demanda'. Columnas detectadas: ['hora', 'real', 'prevista', 'programada']". La aplicación no se cierra |
+| M04 | *Cargar CSV* con un archivo sin columnas válidas | "✖ CSV inválido" y ventana de error | OK. Con `requirements.txt` muestra "✖ CSV inválido" y una ventana de error; la aplicación no se cierra. Mejora: el mensaje muestra el error técnico de pandas en inglés ("Expected 7 fields in line 10, saw 8") |
+| M05 | *2. Entrenar* sin haber cargado un CSV | Aviso "Debes cargar un CSV válido antes de entrenar" | OK. El botón Entrenar aparece desactivado y se muestra "⚠ Carga primero un CSV válido en '1. Datos' para habilitar el entrenamiento". Se observa además el fallo E5: se ofrecen ARIMA y Red Neuronal (MLP), que no están implementados en src/models.py |
+| M06 | *2. Entrenar* con CSV cargado y ningún modelo marcado | Aviso "Selecciona al menos un modelo" | OK. Con "Dataset listo: demanda_ree.csv (4382 filas)" y sin modelos marcados, al pulsar Entrenar aparece la ventana "Sin modelos: Selecciona al menos un modelo antes de pulsar Entrenar." |
+| M07 | *2. Entrenar* con CSV cargado, *Random Forest* marcado → *Entrenar* | Se entrena Random Forest y se muestran sus métricas reales (MAE, RMSE, MAPE) | FALLO (E4). Instantáneo; solo muestra "Se han preparado 1 modelo(s) en memoria: • Random Forest" sin ninguna métrica. La interfaz no llama a src/models.py: crea un DummyRegressor que predice la media |
+| M08 | Ver la gráfica de demanda real frente a predicha | Se muestra una gráfica con las dos curvas | FALLO (E6). La pestaña "3. Visualizar" está desactivada; no existe ninguna gráfica de predicción frente a demanda real |
+| M09 | *5. Modelos* → elegir el modelo entrenado → *Guardar modelo* (`.joblib`) | Mensaje de guardado y archivo nuevo en `models/` | OK. Muestra "El modelo se ha guardado correctamente en: ...\SCRUM-GRUPOJ\models\modelo_demanda_v1.joblib" |
+| M10 | *5. Modelos* → *Cargar modelo…* → elegir el `.joblib` guardado | "✔ Cargado" y se muestran sus metadatos | OK. Muestra "Modelo cargado correctamente" y los metadatos. Confirma el fallo E4: el modelo "Random Forest entrenado desde GUI" es en realidad un DummyRegressor (strategy: mean) con métricas falsas MAE 0.0 y RMSE 0.0 |
+| M11 | *Cargar modelo…* → elegir un archivo `.csv` | Ventana de error, la aplicación no se cierra | OK. Muestra "Formato de archivo '.csv' no soportado. Formatos válidos: .joblib, .pickle, .pkl. La aplicación continúa operativa." y el modelo cargado anteriormente se mantiene en memoria |
+| M12 | *Activar modelo cargado* | El recuadro "MODELO ACTIVO EN EXPLOTACIÓN" muestra el modelo | OK. Muestra "El modelo 'modelo_demanda_v1' ha pasado a ser el modelo activo en explotación" y el recuadro cambia a "modelo_demanda_v1 [] — (modelo_demanda_v1.joblib)". Detalle menor: aparecen corchetes vacíos "[]" donde debería mostrarse el tipo de modelo |
+| M13 | *Activar modelo cargado* sin haber cargado ninguno | Aviso indicando que primero hay que cargar un modelo | OK. El botón "Activar modelo cargado" aparece desactivado y el texto indica "Ningún archivo cargado en memoria" |
+
+**Resumen de las pruebas manuales:** 13 pruebas · 10 OK · 3 FALLO (M03, M07, M08). Los fallos corresponden a E3, E4 y E6 del apartado 4.
 
 ## 4. Fallos detectados
 
@@ -119,6 +121,8 @@ Arrancar la aplicación con `python -m src.gui` y seguir los pasos. Anotar el re
 | E5 | La interfaz ofrece *ARIMA* y *Red Neuronal (MLP)*, que no existen en `src/models.py`; y `src/models.py` tiene *Ridge* y *Gradient Boosting*, que no salen en la interfaz. | Revisión de código | Pendiente |
 | E6 | No hay visualización gráfica de predicción frente a demanda real. | Prueba manual M08 | Pendiente |
 | E7 | El preprocesado rellena huecos por interpolación lineal; no hay opción de rellenar con media o mediana como pide la historia #31. | Revisión frente a los criterios de aceptación | Pendiente |
+| E8 | Al cargar un archivo que no es CSV, el mensaje muestra el error técnico de pandas en inglés ("Expected 7 fields in line 10, saw 8") en lugar de un mensaje claro para el usuario. | Prueba manual M04 | Pendiente (mejora de usabilidad) |
+| E9 | El recuadro de modelo activo muestra corchetes vacíos "[]" donde debería aparecer el tipo de modelo. | Prueba manual M12 | Pendiente (menor) |
 
 ## 5. Informe de resultados
 
