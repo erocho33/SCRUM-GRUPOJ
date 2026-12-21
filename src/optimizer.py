@@ -160,6 +160,7 @@ def optimize_model_incremental(
     test_size: int = 72,
     step_size: Optional[int] = None,
     param_grid: Optional[Dict[str, List[Any]]] = None,
+    windows: Optional[List[Dict[str, pd.DataFrame]]] = None,
 ) -> Dict[str, Any]:
     """Optimiza hiperparámetros usando ventanas incrementales (train/val) y evalúa en test.
 
@@ -173,19 +174,37 @@ def optimize_model_incremental(
         test_size: Filas fijas de test por incremento.
         step_size: Paso entre incrementos (por defecto ``test_size``).
         param_grid: Rejilla opcional de hiperparámetros.
+        windows: Ventanas ya separadas (``train``, ``val`` y ``test``). Si se pasan,
+            no se usan los tamaños en filas.
 
     Returns:
         Diccionario con ``model_name``, ``best_model``, ``best_params``, ``metricas_test``,
         ``metricas_por_incremento``, ``n_incrementos`` y ``resumen_incrementos``.
     """
     model_name, base_estimator, grid = _resolve_estimator_and_grid(model_or_name, param_grid)
-    split_info = generate_incremental_windows(
-        df_features,
-        train_size=train_size,
-        val_size=val_size,
-        test_size=test_size,
-        step_size=step_size,
-    )
+    if windows:
+        split_info = {
+            "n_incrementos": len(windows),
+            "resumen_incrementos": [
+                {
+                    "incremento": numero,
+                    "filas_train": len(win["train"]),
+                    "filas_val": len(win["val"]),
+                    "filas_test": len(win["test"]),
+                }
+                for numero, win in enumerate(windows, start=1)
+            ],
+            "windows": windows,
+            "mensaje": f"Se usan {len(windows)} incremento(s) ya separados.",
+        }
+    else:
+        split_info = generate_incremental_windows(
+            df_features,
+            train_size=train_size,
+            val_size=val_size,
+            test_size=test_size,
+            step_size=step_size,
+        )
 
     feature_cols = [c for c in df_features.columns if c not in (date_col, target_col)]
     if not feature_cols:
