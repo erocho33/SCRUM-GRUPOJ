@@ -1,11 +1,24 @@
 name: CI - Tests con pytest
 
-# Cuándo se ejecuta: cada push a main/develop y cada Pull Request hacia ellas
+# Cuándo se ejecuta: cada push o Pull Request a main/develop que cambie el código
+# fuente (src/), las pruebas (tests/), las dependencias o el propio workflow.
+# También se puede lanzar a mano desde la pestaña Actions (workflow_dispatch).
 on:
   push:
     branches: [ main, develop ]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/**"
   pull_request:
     branches: [ main, develop ]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/**"
+  workflow_dispatch:
 
 jobs:
   test:
@@ -28,12 +41,20 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-cov
+          pip install pytest pytest-cov pytest-html
 
       # 4. "Compilación": comprobar que todo el código Python es sintácticamente válido
       - name: Compilar el código
         run: python -m compileall -q src
 
-      # 5. Ejecutar las pruebas con informe de cobertura
+      # 5. Ejecutar las pruebas con informe de cobertura e informe HTML
       - name: Ejecutar pruebas con pytest
-        run: pytest -v --cov=src --cov-report=term-missing
+        run: pytest -v --cov=src --cov-report=term-missing --html=informe_pruebas.html --self-contained-html
+
+      # 6. Guardar el informe de pruebas (también si alguna prueba falla)
+      - name: Guardar informe de pruebas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: informe-pruebas
+          path: informe_pruebas.html

@@ -73,17 +73,23 @@ pytest -v --cov=src --cov-report=term-missing
 | `test_models.py` | Métricas (MAE, RMSE, MAPE), entrenamiento de varios modelos y errores con modelos no válidos |
 | `test_model_io.py` | Guardar y cargar modelos en `.joblib` y `.pkl`, y errores con archivos vacíos, corruptos o inexistentes |
 | `test_model_lifecycle.py` | Activar, sustituir y desactivar el modelo en explotación, con su historial |
+| `test_flujo_usuario.py` | Pruebas funcionales del flujo completo del usuario: cargar CSV, entrenar, guardar, cargar, predecir y reentrenar, con datos reales de REE y casos de error |
 
 La interfaz gráfica (`src/gui.py`) se excluye de la cobertura porque se prueba manualmente.
 
+El plan de pruebas completo (casos automáticos, pruebas manuales de la interfaz, fallos detectados e informe de resultados) está en [`docs/PLAN_DE_PRUEBAS.md`](docs/PLAN_DE_PRUEBAS.md).
+
 ## Integración continua
 
-Cada `push` a `main` o `develop` y cada Pull Request lanza el workflow `.github/workflows/ci.yml` en GitHub Actions:
+Cada `push` a `main` o `develop` y cada Pull Request que modifique `src/`, `tests/`, `requirements.txt` o el workflow lanza el workflow `.github/workflows/ci.yml` en GitHub Actions:
 
 1. Descarga el código.
 2. Instala Python 3.12 y las dependencias de `requirements.txt`.
 3. Compila el código (`python -m compileall src`) para detectar errores de sintaxis.
 4. Ejecuta todas las pruebas con Pytest y muestra la cobertura.
+5. Guarda un informe HTML de las pruebas como artefacto (`informe-pruebas`), descargable desde la ejecución.
+
+También se puede lanzar a mano desde *Actions* → *CI - Tests con pytest* → *Run workflow*.
 
 Si alguna prueba falla, la ejecución aparece en rojo en la pestaña *Actions* y en el Pull Request, y no se debe fusionar hasta corregirla.
 

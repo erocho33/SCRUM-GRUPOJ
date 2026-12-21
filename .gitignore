@@ -22,3 +22,4 @@ Thumbs.db
 .pytest_cache/
 .coverage
 htmlcov/
+informe_pruebas.html
