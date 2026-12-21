@@ -107,7 +107,10 @@ Arrancar la aplicación con `python -m src.gui` y seguir los pasos. Anotar el re
 | M11 | *Cargar modelo…* → elegir un archivo `.csv` | Ventana de error, la aplicación no se cierra | OK. Muestra "Formato de archivo '.csv' no soportado. Formatos válidos: .joblib, .pickle, .pkl. La aplicación continúa operativa." y el modelo cargado anteriormente se mantiene en memoria |
 | M12 | *Activar modelo cargado* | El recuadro "MODELO ACTIVO EN EXPLOTACIÓN" muestra el modelo | OK. Muestra "El modelo 'modelo_demanda_v1' ha pasado a ser el modelo activo en explotación" y el recuadro cambia a "modelo_demanda_v1 [] — (modelo_demanda_v1.joblib)". Detalle menor: aparecen corchetes vacíos "[]" donde debería mostrarse el tipo de modelo |
 | M13 | *Activar modelo cargado* sin haber cargado ninguno | Aviso indicando que primero hay que cargar un modelo | OK. El botón "Activar modelo cargado" aparece desactivado y el texto indica "Ningún archivo cargado en memoria" |
+
 **Resumen de las pruebas manuales:** 13 pruebas · 10 OK · 3 FALLO (M03, M07, M08). Los fallos corresponden a E3, E4 y E6 del apartado 4.
+
+## 4. Fallos detectados
 
 | ID | Fallo | Cómo se detectó | Estado |
 |---|---|---|---|
