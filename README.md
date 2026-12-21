@@ -23,12 +23,11 @@ La aplicación permite:
 
 | Integrante | Rol |
 |---|---|
-| Ero García Ares | Developer |
+| Ero García Ares | Scrum Master |
 | Juan Diego Lorenzo Vázquez | Developer |
 | Ander Gravato Rodelgo | Developer |
 | Antón Payno Míguez | Developer |
 
-- **Scrum Master:** pendiente de decidir (uno de los developers).
 - **Product Owner:** el profesor de la asignatura.
 
 ## Herramientas
