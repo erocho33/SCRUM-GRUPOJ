@@ -10,9 +10,10 @@
 
 1. Antes de empezar, `git pull` en `develop` para tener lo último.
 2. Creas tu rama, trabajas y haces commits.
-3. Cuando acabas, abres un **Pull Request** hacia `develop` y lo fusionas. Si alguien puede echarle un ojo antes, mejor.
+3. Cuando acabas, abres un **Pull Request** hacia `develop`. No se fusiona hasta que lo aprueba otro compañero (lo acordamos en la Retrospective del 21 de diciembre).
 4. Los cambios pequeños (una errata, una línea del README...) se pueden hacer directamente en `develop`.
 5. En `main` no se toca nada durante el sprint.
+6. Si tu rama es de hace tiempo, junta antes lo último de `develop`, y revisa en el Pull Request que no borras código de otro.
 
 ## Commits
 
