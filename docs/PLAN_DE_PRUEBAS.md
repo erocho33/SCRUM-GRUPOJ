@@ -16,7 +16,9 @@ Se han revisado las historias de usuario implementadas y estas son las funcional
 | F5 | Predicciones con modelos creados o cargados | `src/models.py`, `src/model_io.py` |
 | F6 | Guardado del modelo y recuperación desde disco | `src/model_io.py` |
 | F7 | Activación del modelo en explotación y reentrenamiento con un CSV nuevo | `src/model_lifecycle.py` |
-| F8 | Interfaz gráfica (carga, entrenamiento, guardado, carga y activación) | `src/gui.py` |
+| F8 | Interfaz gráfica (carga, entrenamiento, optimización, guardado, carga y activación) | `src/gui.py`, `src/pantalla_optimizar.py` |
+| F9 | Información del modelo y curva de demanda prevista | `src/model_info.py`, `src/forecast.py` |
+| F10 | Ventanas incrementales y optimización de hiperparámetros | `src/ventanas.py`, `src/optimizer.py` |
 
 ## 2. Pruebas automatizadas (Pytest)
 
@@ -88,6 +90,10 @@ Se ejecutan con `pytest -v` y, de forma automática, en GitHub Actions en cada p
 | A38 | Reentrenar un modelo con un CSV nuevo | Se obtiene y guarda un modelo reentrenado | + | `test_reentrenar_modelo_con_nuevo_csv` |
 | A39 | Reentrenar con un CSV que no existe | `ModelRetrainingError` | − | `test_reentrenar_con_csv_inexistente_da_error` |
 
+### F9–F10 · Información, curva prevista y optimización
+
+Estas pruebas se añadieron después, con las tareas #36, #43, #47, #48 y #49. Están en `tests/test_model_info.py`, `tests/test_forecast.py`, `tests/test_ventanas.py`, `tests/test_optimizer.py` y `tests/test_optimizar_ventanas.py`.
+
 ## 3. Pruebas manuales de la interfaz gráfica (F8)
 
 Arrancar la aplicación con `python -m src.gui` y seguir los pasos. Anotar el resultado obtenido (OK / FALLO y qué pasa).
@@ -122,19 +128,22 @@ Después de la tarea #34 (PR #13), que conecta el botón *Entrenar* con `src/mod
 
 Con esta corrección quedan 11 de 13 pruebas manuales en OK; solo siguen fallando M03 (E3) y M08 (E6).
 
+Después de la tarea #33 (PR #17) y de su corrección (PR #18), M03 también está en OK: `Dataset_Prevision_Demanda.csv` se carga con 114048 registros, usando `hora` como entrada y `real` como salida. Solo falla M08 (E6).
+
 ## 4. Fallos detectados
 
 | ID | Fallo | Cómo se detectó | Estado |
 |---|---|---|---|
 | E1 | `retrain_model_from_csv` fallaba siempre con modelos entrenados con DataFrames: `The truth value of an array with more than one element is ambiguous`. Se usaba `feature_names_in_` (array de NumPy) dentro de un `or`. | Test A38 en rojo en GitHub Actions | Corregido en `src/model_lifecycle.py` |
 | E2 | Uso de `Series.dt.dayofweek`, obsoleto en pandas (18 avisos `Pandas4Warning`). Dejará de funcionar en una versión futura de pandas. | Avisos en la ejecución de pytest | Corregido: `day_of_week` en `data_loader.py` y `features.py` |
-| E3 | La interfaz no carga los datasets del cliente (`Dataset_Prevision_Demanda.csv`, columnas `hora, real, prevista, programada`): solo acepta `fecha, demanda`. | Prueba manual M03 | Pendiente (equipo de interfaz) |
+| E3 | La interfaz no carga los datasets del cliente (`Dataset_Prevision_Demanda.csv`, columnas `hora, real, prevista, programada`): solo acepta `fecha, demanda`. | Prueba manual M03 | Corregido en la tarea #33 (PR #17): se eligen las columnas de entrada y salida |
 | E4 | El botón *Entrenar* de la interfaz no usa `src/models.py`: crea un `DummyRegressor` que predice la media y muestra métricas falsas (MAE = 0, RMSE = 0). | Revisión de código y prueba manual M07 | Corregido en la tarea #34 (PR #13) |
 | E5 | La interfaz ofrece *ARIMA* y *Red Neuronal (MLP)*, que no existen en `src/models.py`; y `src/models.py` tiene *Ridge* y *Gradient Boosting*, que no salen en la interfaz. | Revisión de código | Corregido en la tarea #34 (PR #13): la interfaz ofrece los modelos de `src/models.py` |
 | E6 | No hay visualización gráfica de predicción frente a demanda real. | Prueba manual M08 | Pendiente |
 | E7 | El preprocesado rellena huecos por interpolación lineal; no hay opción de rellenar con media o mediana como pide la historia #31. | Revisión frente a los criterios de aceptación | Pendiente |
 | E8 | Al cargar un archivo que no es CSV, el mensaje muestra el error técnico de pandas en inglés ("Expected 7 fields in line 10, saw 8") en lugar de un mensaje claro para el usuario. | Prueba manual M04 | Pendiente (mejora de usabilidad) |
 | E9 | El recuadro de modelo activo muestra corchetes vacíos "[]" donde debería aparecer el tipo de modelo. | Prueba manual M12 | Pendiente (menor) |
+| E10 | Al fusionar el PR #17 se perdió el código que entrena los modelos y el botón *Entrenar* daba error siempre. Los tests no lo detectaron porque ninguno prueba la interfaz. | Prueba manual después de fusionar | Corregido en el PR #18 |
 
 ## 5. Informe de resultados
 
@@ -156,3 +165,5 @@ Solo Gradient Boosting cumple el objetivo del cliente (MAPE < 1,5 %).
 **Informe automático:** cada ejecución de GitHub Actions genera el artefacto `informe-pruebas` (`informe_pruebas.html`), descargable desde la pestaña *Actions* → ejecución → *Artifacts*.
 
 **Ronda final:** tras corregir E1 y E2 se volvieron a ejecutar todas las pruebas (local y en GitHub Actions) con resultado 39/39 superadas.
+
+**Después de las tareas #36, #43, #47, #48 y #49** hay 58 pruebas y todas pasan (ejecución en local, 21 de diciembre).
