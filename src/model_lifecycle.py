@@ -358,11 +358,10 @@ def _select_feature_columns(
     target_col: str,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, List[str]]:
     """Alinea las columnas predictoras con las esperadas por el modelo base si están disponibles."""
-    expected_features = list(
-        getattr(base_model, "feature_names_in_", [])
-        or metadata.get("caracteristicas")
-        or []
-    )
+    # feature_names_in_ es un array de NumPy: no se puede usar con "or" (error de valor de verdad ambiguo)
+    expected_features = list(getattr(base_model, "feature_names_in_", []))
+    if not expected_features:
+        expected_features = list(metadata.get("caracteristicas") or [])
     if expected_features and all(col in X_train.columns for col in expected_features):
         return X_train[expected_features], X_test[expected_features], expected_features
 
