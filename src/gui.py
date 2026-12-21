@@ -11,6 +11,7 @@ from sklearn.dummy import DummyRegressor
 try:
     from src.data_loader import load_demand_csv, split_train_test
     from src.features import build_features
+    from src.pantalla_visualizar import PantallaVisualizar
     from src.model_io import (
         ModelSerializationError,
         format_model_summary,
@@ -28,6 +29,7 @@ try:
 except ModuleNotFoundError:
     sys.path.append(str(Path(__file__).resolve().parent))
     from data_loader import load_demand_csv, split_train_test
+    from pantalla_visualizar import PantallaVisualizar
     from features import build_features
     from model_io import (
         ModelSerializationError,
@@ -110,7 +112,7 @@ class AplicacionPrediccionREE(tk.Tk):
         pantallas = [
             ("1. Datos", "Datos", True),
             ("2. Entrenar", "Entrenar", True),
-            ("3. Visualizar", "Visualizar", False),
+            ("3. Visualizar", "Visualizar", True),
             ("4. Optimizar", "Optimizar", False),
             ("5. Modelos", "Modelos", True),
         ]
@@ -142,6 +144,7 @@ class AplicacionPrediccionREE(tk.Tk):
             "Entrenar": self._construir_pantalla_entrenar(),
             "Optimizar": PantallaOptimizar(self.contenedor, self),
             "Modelos": self._construir_pantalla_modelos(),
+            "Visualizar": PantallaVisualizar(self.contenedor, lambda: self.modelos_entrenados),
         }
 
     def mostrar_pantalla(self, nombre_pantalla):
@@ -157,6 +160,8 @@ class AplicacionPrediccionREE(tk.Tk):
             self._refrescar_banner_modelo_activo()
         elif nombre_pantalla == "Optimizar":
             self.pantallas["Optimizar"].actualizar()
+        elif nombre_pantalla == "Visualizar":
+            self.pantallas["Visualizar"].refrescar()
 
         self.pantallas[nombre_pantalla].pack(fill="both", expand=True)
 
