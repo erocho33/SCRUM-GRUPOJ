@@ -1,0 +1,4 @@
+[run]
+source = src
+# La interfaz gráfica (Tkinter) se prueba a mano, no con tests unitarios
+omit = src/gui.py
