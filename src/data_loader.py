@@ -76,9 +76,9 @@ def create_time_features(
 
     # Variables de calendario
     data["hora"] = dt.dt.hour
-    data["dia_semana"] = dt.dt.dayofweek
+    data["dia_semana"] = dt.dt.day_of_week
     data["mes"] = dt.dt.month
-    data["es_fin_semana"] = (dt.dt.dayofweek >= 5).astype(int)
+    data["es_fin_semana"] = (dt.dt.day_of_week >= 5).astype(int)
 
     # Rezagos (lags) y estadísticas móviles para capturar inercia de la serie
     data["lag_1"] = data[target_col].shift(1)
