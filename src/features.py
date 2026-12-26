@@ -11,10 +11,10 @@ def add_calendar_features(df: pd.DataFrame, date_col: str = "fecha") -> pd.DataF
     dt = pd.to_datetime(data[date_col])
 
     data["hora"] = dt.dt.hour
-    data["dia_semana"] = dt.dt.dayofweek
+    data["dia_semana"] = dt.dt.day_of_week
     data["dia_mes"] = dt.dt.day
     data["mes"] = dt.dt.month
-    data["es_fin_semana"] = (dt.dt.dayofweek >= 5).astype(int)
+    data["es_fin_semana"] = (dt.dt.day_of_week >= 5).astype(int)
 
     # Codificación cíclica de la hora para capturar continuidad entre las 23:00 y las 00:00
     data["hora_sin"] = np.sin(2 * np.pi * data["hora"] / 24.0)

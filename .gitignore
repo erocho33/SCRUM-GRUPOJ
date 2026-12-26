@@ -17,3 +17,9 @@ Thumbs.db
 
 # Variables de entorno y claves
 .env
+
+# Pruebas
+.pytest_cache/
+.coverage
+htmlcov/
+informe_pruebas.html
